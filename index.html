@@ -72,7 +72,7 @@ input:focus-visible, button:focus-visible, .card:focus-visible { outline: 2px so
 .action h2 { font-size: 18px; margin: 0; font-weight: 500; }
 .action p { margin: 0; font-size: 14px; color: var(--muted); flex: 1; }
 .btn {
-  font: inherit; font-weight: 500; cursor: pointer; border-radius: 10px; padding: 8px 14px;
+  font: inherit; font-weight: 500; cursor: pointer; border-radius: 10px; padding: 8px 14px; white-space: nowrap;
   border: 1px solid var(--accent); background: var(--accent); color: var(--panel);
 }
 .btn.ghost { background: transparent; color: var(--accent); }
@@ -93,6 +93,14 @@ input:focus-visible, button:focus-visible, .card:focus-visible { outline: 2px so
 .player.turn .state { color: var(--accent); }
 .player .score { font-size: 30px; font-weight: 700; line-height: 1.1; }
 .vs { color: var(--muted); font-size: 14px; }
+.solo-row { margin-top: 12px; border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.solo-row h2 { font-size: 18px; margin: 0; font-weight: 500; }
+.solo-row p { margin: 0; font-size: 14px; color: var(--muted); }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px 14px; }
+.stat .label { font-size: 13px; color: var(--muted); }
+.stat .value { font-size: 26px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.bar .btns { display: flex; gap: 8px; }
 
 .board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; perspective: 900px; }
 .card {
@@ -119,7 +127,7 @@ input:focus-visible, button:focus-visible, .card:focus-visible { outline: 2px so
 .card.matched .front { background: var(--match); border: 1px solid var(--match-line); animation: pop .4s ease .35s; }
 @keyframes pop { 50% { transform: rotateY(180deg) scale(1.08); } }
 .bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; }
-.status { color: var(--muted); }
+.status { color: var(--muted); min-width: 0; }
 .status.me { color: var(--accent); font-weight: 500; }
 .status.bad { color: var(--danger); }
 .status.win { color: var(--accent); font-weight: 700; font-size: 20px; }
@@ -163,6 +171,13 @@ input:focus-visible, button:focus-visible, .card:focus-visible { outline: 2px so
           <button class="btn ghost" id="join">Join room</button>
         </div>
       </div>
+      <div class="solo-row">
+        <div>
+          <h2>Thaniye kalikkaam</h2>
+          <p>Friend venda. Kurachu moves-il theerkkaan nokku.</p>
+        </div>
+        <button class="btn ghost" id="solo">Play solo</button>
+      </div>
       <p class="msg" id="lobbyMsg" role="alert"></p>
     </div>
   </section>
@@ -178,7 +193,12 @@ input:focus-visible, button:focus-visible, .card:focus-visible { outline: 2px so
   </section>
 
   <section id="game" class="hidden">
-    <div class="players">
+    <div class="stats hidden" id="stats">
+      <div class="stat"><div class="label">Moves</div><div class="value" id="moves">0</div></div>
+      <div class="stat"><div class="label">Time</div><div class="value" id="time">0:00</div></div>
+      <div class="stat"><div class="label">Best</div><div class="value" id="best">–</div></div>
+    </div>
+    <div class="players" id="players">
       <div class="player" id="p0"><div class="name"></div><div class="state"></div><div class="score">0</div></div>
       <span class="vs">vs</span>
       <div class="player" id="p1"><div class="name"></div><div class="state"></div><div class="score">0</div></div>
@@ -186,7 +206,10 @@ input:focus-visible, button:focus-visible, .card:focus-visible { outline: 2px so
     <div class="board" id="board"></div>
     <div class="bar">
       <span class="status" id="status" aria-live="polite"></span>
-      <button class="btn quiet" id="leave">Leave</button>
+      <span class="btns">
+        <button class="btn ghost hidden" id="again">Play again</button>
+        <button class="btn quiet" id="leave">Leave</button>
+      </span>
     </div>
   </section>
 
@@ -196,7 +219,13 @@ const $ = id => document.getElementById(id);
 const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
 const SHARE_URL = LOCAL ? "{{LAN_URL}}" : location.origin;
 const screens = ["lobby", "waiting", "game"];
-let ws = null, state = null, over = false, theme = "animals";
+let ws = null, state = null, over = false, theme = "animals", mode = "multi";
+const THEMES = {
+  animals:  ["🐶", "🐱", "🐘", "🦁", "🐟", "🐦", "🐢", "🐒"],
+  vehicles: ["🚗", "🚕", "🚌", "🚓", "🚑", "🚲", "🚜", "🚚"],
+  places:   ["🏰", "🗽", "🗼", "🌋", "🏯", "🕌", "⛪", "🎡"],
+};
+let solo = null;
 
 function show(name) { screens.forEach(s => $(s).classList.toggle("hidden", s !== name)); }
 function lobbyError(text) { $("lobbyMsg").textContent = text; show("lobby"); }
@@ -257,11 +286,16 @@ $("code").addEventListener("keydown", e => { if (e.key === "Enter") $("join").cl
 $("name").addEventListener("input", () => $("lobbyMsg").textContent = "");
 $("code").addEventListener("input", () => $("lobbyMsg").textContent = "");
 
-function backToLobby() { closeSocket(); state = null; $("leave").textContent = "Leave"; show("lobby"); }
+function backToLobby() {
+  closeSocket(); stopTimer(); state = null; solo = null; mode = "multi";
+  $("leave").textContent = "Leave"; $("again").classList.add("hidden");
+  show("lobby");
+}
 $("cancel").onclick = backToLobby;
 $("leave").onclick = backToLobby;
 
 function flip(i) {
+  if (mode === "solo") return soloFlip(i);
   if (!state || over || state.turn !== state.you) return;
   if (state.board[i] !== null || state.matched.includes(i)) return;
   ws && ws.send(JSON.stringify({ type: "flip", index: i }));
@@ -277,6 +311,9 @@ function handle(msg) {
     case "state":
       if (!state) {
         board.querySelectorAll(".card").forEach(c => { c.className = "card"; c.querySelector(".front").textContent = ""; });
+        mode = "multi";
+        $("stats").classList.add("hidden"); $("players").classList.remove("hidden");
+        $("again").classList.add("hidden");
         $("leave").textContent = "Leave";
         show("game");
       }
@@ -300,18 +337,103 @@ function handle(msg) {
   }
 }
 
-function render() {
-  const s = state, matched = new Set(s.matched);
-  const myTurn = s.turn === s.you;
-  board.classList.toggle("locked", !myTurn || over);
-
+function paintBoard(visible, matched) {
   board.querySelectorAll(".card").forEach((c, i) => {
-    const sym = s.board[i];
+    const sym = visible[i];
     if (sym !== null) c.querySelector(".front").textContent = sym;
     c.classList.toggle("up", sym !== null);
     c.classList.toggle("matched", matched.has(i));
     c.setAttribute("aria-label", sym ? sym : "Hidden card " + (i + 1));
   });
+}
+
+function resetBoard() {
+  board.querySelectorAll(".card").forEach(c => { c.className = "card"; c.querySelector(".front").textContent = ""; });
+}
+
+/* ---------- single player ---------- */
+const fmt = sec => Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+const bestKey = () => "mm-best-" + solo.theme;
+
+function stopTimer() { if (solo && solo.timer) { clearInterval(solo.timer); solo.timer = null; } }
+
+function elapsed() { return solo.started ? Math.floor((Date.now() - solo.started) / 1000) : 0; }
+
+function showBest() {
+  const b = JSON.parse(localStorage.getItem(bestKey()) || "null");
+  $("best").textContent = b ? b.moves : "–";
+  $("best").title = b ? `${b.moves} moves, ${fmt(b.secs)}` : "";
+}
+
+function startSolo() {
+  closeSocket(); stopTimer();
+  mode = "solo"; over = false; state = null;
+  const cards = [...THEMES[theme], ...THEMES[theme]];
+  for (let i = cards.length - 1; i > 0; i--) {           // Fisher-Yates shuffle
+    const j = Math.floor(Math.random() * (i + 1));
+    [cards[i], cards[j]] = [cards[j], cards[i]];
+  }
+  solo = { theme, cards, matched: new Set(), revealed: [], moves: 0, busy: false, started: 0, timer: null };
+  resetBoard();
+  board.classList.remove("locked");
+  $("players").classList.add("hidden"); $("stats").classList.remove("hidden");
+  $("moves").textContent = "0"; $("time").textContent = "0:00"; showBest();
+  $("again").classList.remove("hidden");
+  $("leave").textContent = "Back to lobby";
+  setStatus("Oru card choose cheyyuka", "me");
+  show("game");
+}
+
+function renderSolo() {
+  const visible = solo.cards.map((c, i) => solo.matched.has(i) || solo.revealed.includes(i) ? c : null);
+  paintBoard(visible, solo.matched);
+  $("moves").textContent = solo.moves;
+}
+
+function soloFlip(i) {
+  if (!solo || over || solo.busy || solo.matched.has(i) || solo.revealed.includes(i)) return;
+  if (!solo.started) {
+    solo.started = Date.now();
+    solo.timer = setInterval(() => { $("time").textContent = fmt(elapsed()); }, 500);
+  }
+  solo.revealed.push(i);
+  renderSolo();
+  if (solo.revealed.length < 2) return;
+
+  solo.moves++;
+  const [a, b] = solo.revealed;
+  if (solo.cards[a] === solo.cards[b]) {
+    solo.revealed.forEach(x => solo.matched.add(x));
+    solo.revealed = [];
+    renderSolo();
+    if (solo.matched.size === solo.cards.length) soloWin();
+  } else {
+    solo.busy = true;
+    renderSolo();
+    setTimeout(() => { if (!solo) return; solo.revealed = []; solo.busy = false; renderSolo(); }, 900);
+  }
+}
+
+function soloWin() {
+  over = true; stopTimer();
+  const secs = elapsed();
+  $("time").textContent = fmt(secs);
+  const prev = JSON.parse(localStorage.getItem(bestKey()) || "null");
+  const record = !prev || solo.moves < prev.moves || (solo.moves === prev.moves && secs < prev.secs);
+  if (record) localStorage.setItem(bestKey(), JSON.stringify({ moves: solo.moves, secs }));
+  showBest();
+  setStatus(`Theernnu! ${solo.moves} moves, ${fmt(secs)}` + (record ? " — Pudhiya best 🏆" : ""), "win");
+}
+
+$("solo").onclick = startSolo;
+$("again").onclick = () => { theme = solo ? solo.theme : theme; startSolo(); };
+
+/* ---------- multiplayer render ---------- */
+function render() {
+  const s = state, matched = new Set(s.matched);
+  const myTurn = s.turn === s.you;
+  board.classList.toggle("locked", !myTurn || over);
+  paintBoard(s.board, matched);
 
   s.players.forEach((name, idx) => {
     const box = $("p" + idx);
