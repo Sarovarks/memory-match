@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ml">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory Match</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🃏</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Chettan+2:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --page: #EEF3F8;
+  --panel: #FFFFFF;
+  --ink: #16263A;
+  --muted: #5B6B7D;
+  --line: #D5DFEA;
+  --accent: #185FA5;
+  --accent-soft: #E6F1FB;
+  --accent-mid: #B5D4F4;
+  --open: #EF9F27;
+  --match: #EAF3DE;
+  --match-line: #97C459;
+  --match-ink: #27500A;
+  --danger: #A32D2D;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0F1722;
+    --panel: #17212E;
+    --ink: #E8EEF5;
+    --muted: #94A3B5;
+    --line: #2A3747;
+    --accent: #85B7EB;
+    --accent-soft: #10335A;
+    --accent-mid: #1D4F86;
+    --open: #FAC775;
+    --match: #1E3A0E;
+    --match-line: #3B6D11;
+    --match-ink: #C0DD97;
+    --danger: #F09595;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; min-height: 100vh; background: var(--page); color: var(--ink);
+  font-family: "Baloo Chettan 2", "Nirmala UI", system-ui, sans-serif;
+  font-size: 17px; line-height: 1.5;
+  display: flex; justify-content: center; padding: 24px 16px;
+}
+main { width: 100%; max-width: 520px; }
+h1 { font-size: 40px; line-height: 1; margin: 0; font-weight: 700; letter-spacing: -0.5px; }
+.sub { color: var(--muted); margin: 6px 0 20px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 22px; }
+.hidden { display: none !important; }
+label { display: block; font-size: 14px; color: var(--muted); margin: 14px 0 4px; }
+input {
+  width: 100%; font: inherit; color: var(--ink); background: transparent;
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px;
+}
+input:focus-visible, button:focus-visible, .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.theme {
+  font: inherit; color: var(--muted); background: transparent; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 12px; padding: 8px 4px;
+}
+.theme span { display: block; font-size: 26px; line-height: 1.2; }
+.theme[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 20px; }
+.action { border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.action h2 { font-size: 18px; margin: 0; font-weight: 500; }
+.action p { margin: 0; font-size: 14px; color: var(--muted); flex: 1; }
+.btn {
+  font: inherit; font-weight: 500; cursor: pointer; border-radius: 10px; padding: 8px 14px;
+  border: 1px solid var(--accent); background: var(--accent); color: var(--panel);
+}
+.btn.ghost { background: transparent; color: var(--accent); }
+.btn.quiet { background: transparent; color: var(--muted); border-color: var(--line); }
+.msg { min-height: 24px; margin: 12px 0 0; color: var(--danger); font-size: 15px; }
+
+.code { font-size: 64px; font-weight: 700; letter-spacing: 10px; color: var(--accent); text-align: center; margin: 4px 0; }
+.center { text-align: center; }
+.share { background: var(--accent-soft); border-radius: 12px; padding: 10px 14px; margin: 16px 0; font-size: 15px; word-break: break-all; }
+.dots::after { content: ""; animation: dots 1.4s steps(4) infinite; }
+@keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+
+.players { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; margin-bottom: 16px; }
+.player { border: 1px solid var(--line); border-radius: 14px; padding: 8px 14px; transition: border-color .2s; }
+.player.turn { border: 2px solid var(--accent); padding: 7px 13px; }
+.player .name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.player .state { font-size: 13px; color: var(--muted); }
+.player.turn .state { color: var(--accent); }
+.player .score { font-size: 30px; font-weight: 700; line-height: 1.1; }
+.vs { color: var(--muted); font-size: 14px; }
+
+.board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; perspective: 900px; }
+.card {
+  aspect-ratio: 1; position: relative; border: 0; padding: 0; background: none; cursor: pointer;
+  transform-style: preserve-3d; transition: transform .45s cubic-bezier(.3,.7,.3,1.2); border-radius: 14px;
+}
+.card.up { transform: rotateY(180deg); cursor: default; }
+.face {
+  position: absolute; inset: 0; border-radius: 14px; backface-visibility: hidden;
+  display: flex; align-items: center; justify-content: center;
+}
+.back {
+  background: var(--accent-soft); border: 1px solid var(--accent-mid); color: var(--accent);
+  font-size: 22px;
+  background-image: radial-gradient(var(--accent-mid) 1.2px, transparent 1.4px);
+  background-size: 12px 12px;
+}
+.card:not(.up):hover .back { border-color: var(--accent); }
+.board.locked .card { cursor: default; }
+.front {
+  transform: rotateY(180deg); background: var(--panel); border: 3px solid var(--open);
+  font-size: clamp(30px, 9vw, 46px);
+}
+.card.matched .front { background: var(--match); border: 1px solid var(--match-line); animation: pop .4s ease .35s; }
+@keyframes pop { 50% { transform: rotateY(180deg) scale(1.08); } }
+.bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; }
+.status { color: var(--muted); }
+.status.me { color: var(--accent); font-weight: 500; }
+.status.bad { color: var(--danger); }
+.status.win { color: var(--accent); font-weight: 700; font-size: 20px; }
+@media (max-width: 420px) {
+  .actions { grid-template-columns: 1fr; }
+  h1 { font-size: 32px; }
+  .code { font-size: 48px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card { transition: none; }
+  .card.matched .front { animation: none; }
+}
+</style>
+</head>
+<body>
+<main>
+
+  <section id="lobby">
+    <h1>Memory Match</h1>
+    <p class="sub">Randu peru, oru board. Kooduthal pairs kandupidikkunnavan jayikkum.</p>
+    <div class="panel">
+      <label for="name">Ningalude peru</label>
+      <input id="name" maxlength="16" placeholder="Sarovar" autocomplete="nickname">
+
+      <label>Theme</label>
+      <div class="themes" role="group" aria-label="Theme">
+        <button class="theme" data-theme="animals" aria-pressed="true"><span>🐘</span>Animals</button>
+        <button class="theme" data-theme="vehicles" aria-pressed="false"><span>🚌</span>Vehicles</button>
+        <button class="theme" data-theme="places" aria-pressed="false"><span>🏰</span>Places</button>
+      </div>
+
+      <div class="actions">
+        <div class="action">
+          <h2>Pudhiya room</h2>
+          <p>Code kittum, friend-nu ayakkaam.</p>
+          <button class="btn" id="create">Create room</button>
+        </div>
+        <div class="action">
+          <h2>Room-il join</h2>
+          <input id="code" maxlength="4" placeholder="KJ7Q" aria-label="Room code" autocapitalize="characters">
+          <button class="btn ghost" id="join">Join room</button>
+        </div>
+      </div>
+      <p class="msg" id="lobbyMsg" role="alert"></p>
+    </div>
+  </section>
+
+  <section id="waiting" class="hidden">
+    <div class="panel center">
+      <p class="sub" style="margin:0">Room code</p>
+      <p class="code" id="roomCode">----</p>
+      <div class="share">Friend ee link browser-il open cheythu code type cheyyatte:<br><strong id="lanUrl"></strong></div>
+      <p class="dots">Friend-ne kaathirikkunnu</p>
+      <button class="btn quiet" id="cancel">Cancel</button>
+    </div>
+  </section>
+
+  <section id="game" class="hidden">
+    <div class="players">
+      <div class="player" id="p0"><div class="name"></div><div class="state"></div><div class="score">0</div></div>
+      <span class="vs">vs</span>
+      <div class="player" id="p1"><div class="name"></div><div class="state"></div><div class="score">0</div></div>
+    </div>
+    <div class="board" id="board"></div>
+    <div class="bar">
+      <span class="status" id="status" aria-live="polite"></span>
+      <button class="btn quiet" id="leave">Leave</button>
+    </div>
+  </section>
+
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
+const SHARE_URL = LOCAL ? "{{LAN_URL}}" : location.origin;
+const screens = ["lobby", "waiting", "game"];
+let ws = null, state = null, over = false, theme = "animals";
+
+function show(name) { screens.forEach(s => $(s).classList.toggle("hidden", s !== name)); }
+function lobbyError(text) { $("lobbyMsg").textContent = text; show("lobby"); }
+function setStatus(text, cls = "") { const s = $("status"); s.textContent = text; s.className = "status " + cls; }
+
+$("name").value = localStorage.getItem("mm-name") || "";
+document.querySelectorAll(".theme").forEach(b => b.addEventListener("click", () => {
+  theme = b.dataset.theme;
+  document.querySelectorAll(".theme").forEach(x => x.setAttribute("aria-pressed", x === b));
+}));
+
+const board = $("board");
+for (let i = 0; i < 16; i++) {
+  const c = document.createElement("button");
+  c.className = "card";
+  c.setAttribute("aria-label", "Card " + (i + 1));
+  c.innerHTML = '<span class="face back" aria-hidden="true">✦</span><span class="face front"></span>';
+  c.addEventListener("click", () => flip(i));
+  board.appendChild(c);
+}
+
+function closeSocket() {
+  if (ws) { ws.onclose = null; ws.onmessage = null; ws.close(); ws = null; }
+}
+
+function connect(first) {
+  closeSocket();
+  state = null; over = false;
+  $("lobbyMsg").textContent = "";
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const sock = new WebSocket(`${proto}://${location.host}/`);
+  ws = sock;
+  sock.onopen = () => sock.send(JSON.stringify(first));
+  sock.onmessage = e => handle(JSON.parse(e.data));
+  sock.onclose = () => {
+    if (ws !== sock) return;
+    ws = null;
+    if (state && !over) { over = true; setStatus("Server connection pooyi", "bad"); $("leave").textContent = "Back to lobby"; }
+    else if (!state) lobbyError("Server-il connect aayilla. Page refresh cheythu veendum try cheyyuka.");
+  };
+}
+
+function getName() {
+  const n = $("name").value.trim();
+  if (!n) { $("lobbyMsg").textContent = "Aadyam ningalude peru type cheyyuka."; $("name").focus(); return null; }
+  localStorage.setItem("mm-name", n);
+  return n;
+}
+
+$("create").onclick = () => { const n = getName(); if (n) connect({ type: "create_room", name: n, theme }); };
+$("join").onclick = () => {
+  const n = getName(); if (!n) return;
+  const code = $("code").value.trim().toUpperCase();
+  if (code.length !== 4) { $("lobbyMsg").textContent = "4 akshara room code type cheyyuka."; $("code").focus(); return; }
+  connect({ type: "join_room", name: n, code });
+};
+$("code").addEventListener("keydown", e => { if (e.key === "Enter") $("join").click(); });
+$("name").addEventListener("input", () => $("lobbyMsg").textContent = "");
+$("code").addEventListener("input", () => $("lobbyMsg").textContent = "");
+
+function backToLobby() { closeSocket(); state = null; $("leave").textContent = "Leave"; show("lobby"); }
+$("cancel").onclick = backToLobby;
+$("leave").onclick = backToLobby;
+
+function flip(i) {
+  if (!state || over || state.turn !== state.you) return;
+  if (state.board[i] !== null || state.matched.includes(i)) return;
+  ws && ws.send(JSON.stringify({ type: "flip", index: i }));
+}
+
+function handle(msg) {
+  switch (msg.type) {
+    case "room_created":
+      $("roomCode").textContent = msg.code;
+      $("lanUrl").textContent = SHARE_URL;
+      show("waiting");
+      break;
+    case "state":
+      if (!state) {
+        board.querySelectorAll(".card").forEach(c => { c.className = "card"; c.querySelector(".front").textContent = ""; });
+        $("leave").textContent = "Leave";
+        show("game");
+      }
+      state = msg;
+      render();
+      break;
+    case "error":
+      if (!state) lobbyError(msg.message); else setStatus(msg.message, "bad");
+      break;
+    case "game_over":
+      over = true;
+      if (!msg.winner) setStatus("Draw! 🤝", "win");
+      else if (state && msg.winner === state.you) setStatus("Ningal jayichu! 🎉", "win");
+      else setStatus(msg.winner + " jayichu", "win");
+      board.classList.add("locked");
+      $("leave").textContent = "Back to lobby";
+      break;
+    case "opponent_left":
+      if (!over) { over = true; setStatus("Friend game vittu poyi", "bad"); $("leave").textContent = "Back to lobby"; }
+      break;
+  }
+}
+
+function render() {
+  const s = state, matched = new Set(s.matched);
+  const myTurn = s.turn === s.you;
+  board.classList.toggle("locked", !myTurn || over);
+
+  board.querySelectorAll(".card").forEach((c, i) => {
+    const sym = s.board[i];
+    if (sym !== null) c.querySelector(".front").textContent = sym;
+    c.classList.toggle("up", sym !== null);
+    c.classList.toggle("matched", matched.has(i));
+    c.setAttribute("aria-label", sym ? sym : "Hidden card " + (i + 1));
+  });
+
+  s.players.forEach((name, idx) => {
+    const box = $("p" + idx);
+    box.querySelector(".name").textContent = name + (name === s.you ? " (you)" : "");
+    box.querySelector(".state").textContent = name === s.turn ? "Turn" : "Waiting";
+    box.querySelector(".score").textContent = s.scores[name] ?? 0;
+    box.classList.toggle("turn", name === s.turn);
+  });
+
+  if (!over) {
+    if (myTurn) setStatus("Ningalude turn — oru card choose cheyyuka", "me");
+    else setStatus(s.turn + "-nte turn…");
+  }
+}
+</script>
+</body>
+</html>
