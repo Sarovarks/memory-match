@@ -45,6 +45,9 @@ class Room:
         self.turn = 0
         self.busy = False
         self.over = False
+        self.left = False          # someone disconnected
+        self.rematch = set()       # names that pressed Play again
+        self.starter = 0           # who opened this game
 
     def started(self):
         return len(self.players) == 2
@@ -55,6 +58,16 @@ class Room:
         random.shuffle(self.cards)
         for p in self.players:
             self.scores[p["name"]] = 0
+
+    def restart(self):
+        self.matched = set()
+        self.revealed = []
+        self.busy = False
+        self.over = False
+        self.rematch = set()
+        self.starter = 1 - self.starter      # take turns opening
+        self.turn = self.starter
+        self.start()
 
 
 def new_code():
@@ -146,8 +159,9 @@ async def flip(room, ws, index):
 
 async def leave(room, ws):
     ROOMS.pop(room.code, None)
-    if room.over:
+    if room.left:
         return
+    room.left = True
     room.over = True
     for p in room.players:
         if p["ws"] is not ws:
@@ -191,6 +205,15 @@ async def handler(ws):
 
             elif kind == "flip" and room is not None:
                 await flip(room, ws, msg.get("index"))
+
+            elif kind == "rematch" and room is not None and room.over and not room.left:
+                me = next(p["name"] for p in room.players if p["ws"] is ws)
+                room.rematch.add(me)
+                if len(room.rematch) == len(room.players) == 2:
+                    room.restart()
+                    await broadcast_state(room)
+                else:
+                    await broadcast(room, {"type": "rematch_wait", "from": me})
 
     except (websockets.ConnectionClosed, json.JSONDecodeError):
         pass
