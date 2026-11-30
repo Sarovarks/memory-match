@@ -14,19 +14,28 @@ import websockets
 
 PORT = int(os.environ.get("PORT", 8765))
 
-THEMES = {
-    "animals":  ["🐶", "🐱", "🐘", "🦁", "🐟", "🐦", "🐢", "🐒"],
-    "vehicles": ["🚗", "🚕", "🚌", "🚓", "🚑", "🚲", "🚜", "🚚"],
-    "places":   ["🏰", "🗽", "🗼", "🌋", "🏯", "🕌", "⛪", "🎡"],
+THEMES = {   # 18 each, enough for the 6x6 board
+    "animals":  ["🐶", "🐱", "🐘", "🦁", "🐟", "🐦", "🐢", "🐒", "🐰",
+                 "🐼", "🦊", "🐸", "🐯", "🐮", "🐷", "🦒", "🐧", "🦋"],
+    "vehicles": ["🚗", "🚕", "🚌", "🚓", "🚑", "🚲", "🚜", "🚚", "🚒",
+                 "🚀", "🚁", "🚂", "🚢", "🛵", "🚐", "🛺", "🚤", "🚛"],
+    "places":   ["🏰", "🗽", "🗼", "🌋", "🏯", "🕌", "⛪", "🎡", "🗿",
+                 "🗻", "🏥", "🏦", "🏫", "🎢", "⛺", "🌉", "🛕", "🏭"],
+    "food":     ["🍎", "🍌", "🍇", "🍉", "🍍", "🥭", "🍓", "🥥", "🍕",
+                 "🍔", "🍩", "🍦", "🍰", "🍪", "🍿", "🍜", "🍛", "🥚"],
+    "sports":   ["⚽", "🏀", "🏏", "🏸", "🎾", "🏐", "🏈", "⚾", "🏓",
+                 "🥊", "🎳", "⛳", "🏒", "🏹", "🎯", "🛹", "🥏", "🏆"],
 }
+SIZES = (16, 36)    # 4x4 easy, 6x6 hard
 
 ROOMS = {}
 
 
 class Room:
-    def __init__(self, code, theme):
+    def __init__(self, code, theme, size=16):
         self.code = code
         self.theme = theme
+        self.size = size
         self.players = []          # [{"ws": ws, "name": str}]
         self.cards = []            # full board - server only
         self.matched = set()
@@ -40,7 +49,8 @@ class Room:
         return len(self.players) == 2
 
     def start(self):
-        self.cards = THEMES[self.theme] * 2
+        picks = random.sample(THEMES[self.theme], self.size // 2)
+        self.cards = picks * 2
         random.shuffle(self.cards)
         for p in self.players:
             self.scores[p["name"]] = 0
@@ -62,6 +72,7 @@ def state_for(room, player_name):
         "type": "state",
         "you": player_name,
         "theme": room.theme,
+        "size": room.size,
         "board": board,
         "players": [p["name"] for p in room.players],
         "scores": room.scores,
@@ -152,7 +163,8 @@ async def handler(ws):
 
             if kind == "create_room" and room is None:
                 theme = msg.get("theme") if msg.get("theme") in THEMES else "animals"
-                room = Room(new_code(), theme)
+                size = msg.get("size") if msg.get("size") in SIZES else 16
+                room = Room(new_code(), theme, size)
                 room.players.append({"ws": ws, "name": name})
                 ROOMS[room.code] = room
                 await send(ws, {"type": "room_created", "code": room.code})
