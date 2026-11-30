@@ -143,6 +143,35 @@ input:focus-visible, button:focus-visible, .card:focus-visible { outline: 2px so
 .status.me { color: var(--accent); font-weight: 500; }
 .status.bad { color: var(--danger); }
 .status.win { color: var(--accent); font-weight: 700; font-size: 20px; }
+/* celebrations */
+.burst { position: fixed; pointer-events: none; z-index: 20; }
+.burst i { position: absolute; width: 8px; height: 8px; border-radius: 2px; animation: fly .7s ease-out forwards; }
+@keyframes fly { to { transform: translate(var(--dx), var(--dy)) rotate(var(--r)); opacity: 0; } }
+.cheer {
+  position: fixed; z-index: 21; pointer-events: none; font-weight: 700; font-size: 24px; white-space: nowrap;
+  color: var(--accent); transform: translate(-50%, -50%); animation: rise 1s ease-out forwards;
+}
+@keyframes rise {
+  0% { opacity: 0; transform: translate(-50%, -30%) scale(.7); }
+  20% { opacity: 1; transform: translate(-50%, -70%) scale(1.15); }
+  100% { opacity: 0; transform: translate(-50%, -170%) scale(1); }
+}
+.overlay {
+  position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: color-mix(in srgb, var(--page) 75%, transparent); backdrop-filter: blur(3px);
+}
+#confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 31; }
+.win-card {
+  position: relative; z-index: 32; width: 100%; max-width: 380px; text-align: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 24px; padding: 28px 24px;
+  animation: popin .5s cubic-bezier(.2,.9,.3,1.3);
+}
+@keyframes popin { from { transform: scale(.6); opacity: 0; } }
+.win-emoji { font-size: 64px; line-height: 1; }
+.win-title { font-size: 30px; font-weight: 700; line-height: 1.2; margin: 14px 0 4px; color: var(--accent); }
+.win-sub { color: var(--muted); margin: 0 0 20px; }
+.win-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.btn:disabled { opacity: .6; cursor: default; }
 @media (max-width: 420px) {
   .actions { grid-template-columns: 1fr; }
   .themes { grid-template-columns: repeat(3, 1fr); }
@@ -150,7 +179,7 @@ input:focus-visible, button:focus-visible, .card:focus-visible { outline: 2px so
   .code { font-size: 48px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .card { transition: none; }
+  .card, .win-card { transition: none; animation: none; }
   .card.matched .front { animation: none; }
 }
 </style>
@@ -235,6 +264,18 @@ input:focus-visible, button:focus-visible, .card:focus-visible { outline: 2px so
     </div>
   </section>
 
+  <div class="overlay hidden" id="overlay">
+    <canvas id="confetti"></canvas>
+    <div class="win-card" role="dialog" aria-modal="true" aria-labelledby="winTitle">
+      <div class="win-emoji" id="winEmoji">🏆</div>
+      <p class="win-title" id="winTitle"></p>
+      <p class="win-sub" id="winSub"></p>
+      <div class="win-actions">
+        <button class="btn" id="winAgain">Play again</button>
+        <button class="btn quiet" id="winLobby">Lobby</button>
+      </div>
+    </div>
+  </div>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -286,6 +327,78 @@ function pairSound(visible, matched) {
 }
 let solo = null;
 
+/* ---------- celebrations ---------- */
+const CHEERS = ["Kidu! 🔥", "Adipoli! ✨", "Polichu! 💥", "Super! 👌", "Mass! 😎", "Kollaam! 🙌"];
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let lastMatched = new Set();
+function palette() {
+  const cs = getComputedStyle(document.documentElement);
+  return ["--accent", "--open", "--match-line", "--danger", "--accent-mid"].map(v => cs.getPropertyValue(v).trim());
+}
+function burstAt(el) {
+  if (calm) return;
+  const r = el.getBoundingClientRect(), cols = palette();
+  const box = document.createElement("div");
+  box.className = "burst";
+  box.style.left = r.left + r.width / 2 + "px";
+  box.style.top = r.top + r.height / 2 + "px";
+  for (let k = 0; k < 14; k++) {
+    const i = document.createElement("i"), a = Math.random() * Math.PI * 2, d = 30 + Math.random() * 45;
+    i.style.setProperty("--dx", Math.cos(a) * d + "px");
+    i.style.setProperty("--dy", Math.sin(a) * d + "px");
+    i.style.setProperty("--r", Math.random() * 360 + "deg");
+    i.style.background = cols[k % cols.length];
+    box.appendChild(i);
+  }
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 800);
+}
+function cheer(els) {
+  const rs = els.map(e => e.getBoundingClientRect());
+  const t = document.createElement("div");
+  t.className = "cheer";
+  t.textContent = CHEERS[Math.floor(Math.random() * CHEERS.length)];
+  t.style.left = rs.reduce((n, r) => n + r.left + r.width / 2, 0) / rs.length + "px";
+  t.style.top = rs.reduce((n, r) => n + r.top + r.height / 2, 0) / rs.length + "px";
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 1000);
+}
+function confetti() {
+  if (calm) return;
+  const c = $("confetti"), ctx = c.getContext("2d");
+  const W = c.width = innerWidth, H = c.height = innerHeight, cols = palette();
+  const ps = Array.from({ length: 170 }, () => ({
+    x: Math.random() * W, y: -20 - Math.random() * H * 0.6, vx: (Math.random() - 0.5) * 3,
+    vy: 2 + Math.random() * 4, s: 6 + Math.random() * 6, r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.3,
+    c: cols[Math.floor(Math.random() * cols.length)],
+  }));
+  const end = performance.now() + 3500;
+  (function tick(t) {
+    ctx.clearRect(0, 0, W, H);
+    for (const p of ps) {
+      p.x += p.vx; p.y += p.vy; p.vy += 0.03; p.r += p.vr;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r);
+      ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2);
+      ctx.restore();
+    }
+    if (t < end && !$("overlay").classList.contains("hidden")) requestAnimationFrame(tick);
+    else ctx.clearRect(0, 0, W, H);
+  })(performance.now());
+}
+function celebrate({ emoji, title, sub, party = true }) {
+  if (!over) return;                 // a new game already started
+  $("winEmoji").textContent = emoji;
+  $("winTitle").textContent = title;
+  $("winSub").textContent = sub;
+  $("winAgain").disabled = false;
+  $("winAgain").textContent = "Play again";
+  $("winAgain").classList.remove("hidden");
+  $("overlay").classList.remove("hidden");
+  if (party) confetti();
+  $("winAgain").focus();
+}
+function hideOverlay() { $("overlay").classList.add("hidden"); }
+
 function show(name) { screens.forEach(s => $(s).classList.toggle("hidden", s !== name)); }
 function lobbyError(text) { $("lobbyMsg").textContent = text; show("lobby"); }
 function setStatus(text, cls = "") { const s = $("status"); s.textContent = text; s.className = "status " + cls; }
@@ -303,6 +416,7 @@ document.querySelectorAll(".level").forEach(b => b.addEventListener("click", () 
 const board = $("board");
 function buildBoard(n) {
   board.innerHTML = "";
+  lastMatched = new Set();
   board.classList.toggle("hard", n > 16);
   board.classList.remove("locked");
   for (let i = 0; i < n; i++) {
@@ -356,7 +470,7 @@ $("name").addEventListener("input", () => $("lobbyMsg").textContent = "");
 $("code").addEventListener("input", () => $("lobbyMsg").textContent = "");
 
 function backToLobby() {
-  closeSocket(); stopTimer(); state = null; solo = null; mode = "multi";
+  closeSocket(); stopTimer(); hideOverlay(); state = null; solo = null; mode = "multi";
   $("leave").textContent = "Leave"; $("again").classList.add("hidden");
   show("lobby");
 }
@@ -378,7 +492,8 @@ function handle(msg) {
       show("waiting");
       break;
     case "state":
-      if (!state) {
+      if (!state || (over && msg.matched.length === 0 && msg.board.every(v => v === null))) {
+        state = null; over = false; hideOverlay();
         buildBoard(msg.board.length);
         mode = "multi";
         $("stats").classList.add("hidden"); $("players").classList.remove("hidden");
@@ -410,9 +525,24 @@ function handle(msg) {
       else setStatus(msg.winner + " jayichu", "win");
       board.classList.add("locked");
       $("leave").textContent = "Back to lobby";
+      {
+        const me = state ? state.you : "", other = state ? state.players.find(n => n !== me) : "";
+        const score = `${msg.scores[me] ?? 0} – ${msg.scores[other] ?? 0}`;
+        setTimeout(() => {
+          if (!msg.winner) celebrate({ emoji: "🤝", title: "Randuperum kidu!", sub: `Draw aayi, ${score}` });
+          else if (msg.winner === me) celebrate({ emoji: "🏆", title: "Nee kidu aada monne!", sub: `${score} — ${other}-ne thoppichu 🎉` });
+          else celebrate({ emoji: "😅", title: `${msg.winner} jayichu`, sub: `${score} — aduthathu ninte kali aakatte!`, party: false });
+        }, 800);
+      }
+      break;
+    case "rematch_wait":
+      if (state && msg.from !== state.you)
+        $("winSub").textContent = `${msg.from} veendum kalikkaan ready! Play again amarthu.`;
       break;
     case "opponent_left":
       if (!over) { over = true; setStatus("Friend game vittu poyi", "bad"); $("leave").textContent = "Back to lobby"; }
+      $("winAgain").classList.add("hidden");
+      $("winSub").textContent = "Friend game vittu poyi.";
       break;
   }
 }
@@ -425,6 +555,12 @@ function paintBoard(visible, matched) {
     c.classList.toggle("matched", matched.has(i));
     c.setAttribute("aria-label", sym ? sym : "Hidden card " + (i + 1));
   });
+  const fresh = [...matched].filter(i => !lastMatched.has(i));
+  lastMatched = new Set(matched);
+  if (fresh.length) {
+    const cards = board.querySelectorAll(".card"), els = fresh.map(i => cards[i]);
+    setTimeout(() => { els.forEach(burstAt); cheer(els); }, 350);
+  }
 }
 
 /* ---------- single player ---------- */
@@ -442,7 +578,7 @@ function showBest() {
 }
 
 function startSolo() {
-  closeSocket(); stopTimer();
+  closeSocket(); stopTimer(); hideOverlay();
   mode = "solo"; over = false; state = null;
   const shuffle = arr => {                              // Fisher-Yates shuffle
     for (let i = arr.length - 1; i > 0; i--) {
@@ -505,9 +641,23 @@ function soloWin() {
   if (record) localStorage.setItem(bestKey(), JSON.stringify({ moves: solo.moves, secs }));
   showBest();
   setStatus(`Theernnu! ${solo.moves} moves, ${fmt(secs)}` + (record ? " — Pudhiya best 🏆" : ""), "win");
+  const sub = `${solo.moves} moves, ${fmt(secs)}` + (record ? " — Pudhiya best 🏆" : "");
+  setTimeout(() => celebrate({ emoji: "🏆", title: "Nee kidu aada monne!", sub }), 800);
 }
 
 $("solo").onclick = startSolo;
+$("winLobby").onclick = backToLobby;
+$("winAgain").onclick = () => {
+  if (mode === "solo") {
+    hideOverlay();
+    if (solo) { theme = solo.theme; size = solo.size; }
+    startSolo();
+  } else if (ws) {
+    ws.send(JSON.stringify({ type: "rematch" }));
+    $("winAgain").disabled = true;
+    $("winAgain").textContent = "Friend-ne kaathirikkunnu…";
+  }
+};
 $("again").onclick = () => { if (solo) { theme = solo.theme; size = solo.size; } startSolo(); };
 
 /* ---------- multiplayer render ---------- */
