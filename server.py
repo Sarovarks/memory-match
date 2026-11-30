@@ -8,7 +8,6 @@ import asyncio
 import json
 import os
 import random
-import string
 
 import websockets
 
@@ -29,6 +28,8 @@ THEMES = {   # 18 each, enough for the 6x6 board
 SIZES = (16, 36)    # 4x4 easy, 6x6 hard
 
 ROOMS = {}
+# no look-alike characters (0/O, 1/I/L) so codes are easy to read out and type
+CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 
 class Room:
@@ -58,7 +59,7 @@ class Room:
 
 def new_code():
     while True:
-        code = "".join(random.choices(string.ascii_uppercase + string.digits, k=4))
+        code = "".join(random.choices(CODE_CHARS, k=4))
         if code not in ROOMS:
             return code
 
@@ -171,9 +172,15 @@ async def handler(ws):
 
             elif kind == "join_room" and room is None:
                 target = ROOMS.get(str(msg.get("code", "")).strip().upper())
-                if target is None or target.started():
-                    await send(ws, {"type": "error",
-                                    "message": "Room kandilla, allenkil already full aanu"})
+                if target is None:
+                    await send(ws, {"type": "error", "message":
+                                    "Ee code-il room illa. Code sheriyaano ennu nokkuka. "
+                                    "Host Cancel cheythaalo server restart aayaalo room pokum, "
+                                    "appol host pudhiya room create cheyyanam."})
+                    continue
+                if target.started():
+                    await send(ws, {"type": "error", "message":
+                                    "Ee room-il already randu per kalikkunnu."})
                     continue
                 if name == target.players[0]["name"]:
                     name += " 2"
