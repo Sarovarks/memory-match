@@ -89,18 +89,32 @@ input:focus-visible, button:focus-visible, .card:focus-visible { outline: 2px so
 
 .code { font-size: 64px; font-weight: 700; letter-spacing: 10px; color: var(--accent); text-align: center; margin: 4px 0; }
 .center { text-align: center; }
-.share { background: var(--accent-soft); border-radius: 12px; padding: 10px 14px; margin: 16px 0; font-size: 15px; word-break: break-all; }
+.share { background: var(--accent-soft); border-radius: 12px; padding: 10px 14px; margin: 16px 0; font-size: 15px; }
+.share strong { overflow-wrap: anywhere; }
 .dots::after { content: ""; animation: dots 1.4s steps(4) infinite; }
 @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
 
-.players { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; margin-bottom: 16px; }
+.players { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin-bottom: 16px; }
 .player { border: 1px solid var(--line); border-radius: 14px; padding: 8px 14px; transition: border-color .2s; }
 .player.turn { border: 2px solid var(--accent); padding: 7px 13px; }
 .player .name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .player .state { font-size: 13px; color: var(--muted); }
 .player.turn .state { color: var(--accent); }
-.player .score { font-size: 30px; font-weight: 700; line-height: 1.1; }
-.vs { color: var(--muted); font-size: 14px; }
+.player .score { font-size: 26px; font-weight: 700; line-height: 1.1; }
+.roster { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 4px 0 16px; }
+.chip { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 15px; background: var(--panel); }
+.chip.me { border-color: var(--accent); color: var(--accent); }
+.chip.empty { border-style: dashed; color: var(--muted); }
+.wait-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.toast {
+  position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 40;
+  background: var(--ink); color: var(--page); border-radius: 999px; padding: 8px 16px; font-size: 15px;
+  animation: toast 3s ease forwards; pointer-events: none;
+}
+@keyframes toast { 0% { opacity: 0; transform: translate(-50%, -10px); } 10%, 85% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
+.rank { list-style: none; padding: 0; margin: 0 0 20px; text-align: left; }
+.rank li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 12px; border-radius: 10px; }
+.rank li.me { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
 .solo-row { margin-top: 12px; border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .solo-row h2 { font-size: 18px; margin: 0; font-weight: 500; }
 .solo-row p { margin: 0; font-size: 14px; color: var(--muted); }
@@ -190,7 +204,7 @@ input:focus-visible, button:focus-visible, .card:focus-visible { outline: 2px so
 
   <section id="lobby">
     <h1>Memory Match</h1>
-    <p class="sub">Randu peru, oru board. Kooduthal pairs kandupidikkunnavan jayikkum.</p>
+    <p class="sub">2 muthal 6 per vare, oru board. Kooduthal pairs kandupidikkunnavan jayikkum.</p>
     <div class="panel">
       <label for="name">Ningalude peru</label>
       <input id="name" maxlength="16" placeholder="Sarovar" autocomplete="nickname">
@@ -237,9 +251,13 @@ input:focus-visible, button:focus-visible, .card:focus-visible { outline: 2px so
     <div class="panel center">
       <p class="sub" style="margin:0">Room code</p>
       <p class="code" id="roomCode">----</p>
-      <div class="share">Friend ee link browser-il open cheythu code type cheyyatte:<br><strong id="lanUrl"></strong></div>
-      <p class="dots">Friend-ne kaathirikkunnu</p>
-      <button class="btn quiet" id="cancel">Cancel</button>
+      <div class="share">Friends ee link browser-il open cheythu code type cheyyatte (max 6 per):<br><strong id="lanUrl"></strong></div>
+      <div class="roster" id="roster"></div>
+      <p class="dots" id="waitMsg">Friends-ne kaathirikkunnu</p>
+      <div class="wait-actions">
+        <button class="btn hidden" id="start">Start game</button>
+        <button class="btn quiet" id="cancel">Cancel</button>
+      </div>
     </div>
   </section>
 
@@ -249,11 +267,7 @@ input:focus-visible, button:focus-visible, .card:focus-visible { outline: 2px so
       <div class="stat"><div class="label">Time</div><div class="value" id="time">0:00</div></div>
       <div class="stat"><div class="label">Best</div><div class="value" id="best">–</div></div>
     </div>
-    <div class="players" id="players">
-      <div class="player" id="p0"><div class="name"></div><div class="state"></div><div class="score">0</div></div>
-      <span class="vs">vs</span>
-      <div class="player" id="p1"><div class="name"></div><div class="state"></div><div class="score">0</div></div>
-    </div>
+    <div class="players" id="players"></div>
     <div class="board" id="board"></div>
     <div class="bar">
       <span class="status" id="status" aria-live="polite"></span>
@@ -270,6 +284,7 @@ input:focus-visible, button:focus-visible, .card:focus-visible { outline: 2px so
       <div class="win-emoji" id="winEmoji">🏆</div>
       <p class="win-title" id="winTitle"></p>
       <p class="win-sub" id="winSub"></p>
+      <ol class="rank" id="rank"></ol>
       <div class="win-actions">
         <button class="btn" id="winAgain">Play again</button>
         <button class="btn quiet" id="winLobby">Lobby</button>
@@ -385,11 +400,12 @@ function confetti() {
     else ctx.clearRect(0, 0, W, H);
   })(performance.now());
 }
-function celebrate({ emoji, title, sub, party = true }) {
+function celebrate({ emoji, title, sub, party = true, rank = false }) {
   if (!over) return;                 // a new game already started
   $("winEmoji").textContent = emoji;
   $("winTitle").textContent = title;
   $("winSub").textContent = sub;
+  if (!rank) $("rank").innerHTML = "";
   $("winAgain").disabled = false;
   $("winAgain").textContent = "Play again";
   $("winAgain").classList.remove("hidden");
@@ -398,6 +414,22 @@ function celebrate({ emoji, title, sub, party = true }) {
   $("winAgain").focus();
 }
 function hideOverlay() { $("overlay").classList.add("hidden"); }
+function toast(text) {
+  const t = document.createElement("div");
+  t.className = "toast"; t.textContent = text;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 3000);
+}
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function showRank(scores, me) {
+  const medals = ["🥇", "🥈", "🥉"];
+  const rows = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+  let place = 0, prev = null;
+  $("rank").innerHTML = rows.map(([n, sc], i) => {
+    if (sc !== prev) { place = i; prev = sc; }
+    return `<li class="${n === me ? "me" : ""}"><span>${medals[place] || (place + 1) + "."} ${esc(n)}</span><span>${sc}</span></li>`;
+  }).join("");
+}
 
 function show(name) { screens.forEach(s => $(s).classList.toggle("hidden", s !== name)); }
 function lobbyError(text) { $("lobbyMsg").textContent = text; show("lobby"); }
@@ -475,6 +507,23 @@ function backToLobby() {
   show("lobby");
 }
 $("cancel").onclick = backToLobby;
+$("start").onclick = () => ws && ws.send(JSON.stringify({ type: "start" }));
+function renderLobby(m) {
+  $("roomCode").textContent = m.code;
+  $("lanUrl").textContent = SHARE_URL;
+  const chips = m.players.map(n =>
+    `<span class="chip ${n === m.you ? "me" : ""}">${n === m.host ? "👑 " : ""}${esc(n)}${n === m.you ? " (you)" : ""}</span>`);
+  for (let i = m.players.length; i < m.max; i++) chips.push(`<span class="chip empty">+</span>`);
+  $("roster").innerHTML = chips.join("");
+  const isHost = m.you === m.host, enough = m.players.length >= 2;
+  $("start").classList.toggle("hidden", !isHost);
+  $("start").disabled = !enough;
+  $("start").textContent = `Start game (${m.players.length}/${m.max})`;
+  $("waitMsg").textContent = isHost
+    ? (enough ? "Ellaarum ethiyaal Start amarthu" : "Friends join cheyyaan kaathirikkunnu")
+    : `${m.host} start cheyyaan kaathirikkunnu`;
+  show("waiting");
+}
 $("leave").onclick = backToLobby;
 
 function flip(i) {
@@ -487,9 +536,9 @@ function flip(i) {
 function handle(msg) {
   switch (msg.type) {
     case "room_created":
-      $("roomCode").textContent = msg.code;
-      $("lanUrl").textContent = SHARE_URL;
-      show("waiting");
+      break;
+    case "lobby":
+      renderLobby(msg);
       break;
     case "state":
       if (!state || (over && msg.matched.length === 0 && msg.board.every(v => v === null))) {
@@ -520,29 +569,40 @@ function handle(msg) {
     case "game_over":
       over = true;
       sfx.win();
-      if (!msg.winner) setStatus("Draw! 🤝", "win");
-      else if (state && msg.winner === state.you) setStatus("Ningal jayichu! 🎉", "win");
-      else setStatus(msg.winner + " jayichu", "win");
+      {
+        const w = msg.winners || [];
+        if (state && w.includes(state.you)) setStatus(w.length > 1 ? "Onnaam sthaanam pankittu! 🤝" : "Ningal jayichu! 🎉", "win");
+        else setStatus(w.join(" & ") + " jayichu", "win");
+      }
       board.classList.add("locked");
       $("leave").textContent = "Back to lobby";
       {
-        const me = state ? state.you : "", other = state ? state.players.find(n => n !== me) : "";
-        const score = `${msg.scores[me] ?? 0} – ${msg.scores[other] ?? 0}`;
+        const me = state ? state.you : "", winners = msg.winners || [];
+        const mine = msg.scores[me] ?? 0;
         setTimeout(() => {
-          if (!msg.winner) celebrate({ emoji: "🤝", title: "Randuperum kidu!", sub: `Draw aayi, ${score}` });
-          else if (msg.winner === me) celebrate({ emoji: "🏆", title: "Nee kidu aada monne!", sub: `${score} — ${other}-ne thoppichu 🎉` });
-          else celebrate({ emoji: "😅", title: `${msg.winner} jayichu`, sub: `${score} — aduthathu ninte kali aakatte!`, party: false });
+          if (winners.includes(me) && winners.length === 1)
+            celebrate({ emoji: "🏆", title: "Nee kidu aada monne!", sub: `${mine} pairs — ellaareyum thoppichu 🎉`, rank: true });
+          else if (winners.includes(me))
+            celebrate({ emoji: "🤝", title: "Kidu! Onnaam sthaanam pankittu", sub: `${winners.join(", ")} — ${mine} pairs veetham`, rank: true });
+          else
+            celebrate({ emoji: "😅", title: `${winners.join(" & ")} jayichu`, sub: "Aduthathu ninte kali aakatte!", party: false, rank: true });
+          showRank(msg.scores, me);
         }, 800);
       }
       break;
-    case "rematch_wait":
-      if (state && msg.from !== state.you)
-        $("winSub").textContent = `${msg.from} veendum kalikkaan ready! Play again amarthu.`;
+    case "rematch_wait": {
+      const mineReady = state && msg.ready.includes(state.you);
+      $("winSub").textContent = `${msg.ready.length}/${msg.total} per veendum kalikkaan ready` +
+        (mineReady ? " — baaki ullavare kaathirikkunnu…" : ". Play again amarthu!");
+      break;
+    }
+    case "player_left":
+      toast(`${msg.name} game vittu poyi`);
       break;
     case "opponent_left":
-      if (!over) { over = true; setStatus("Friend game vittu poyi", "bad"); $("leave").textContent = "Back to lobby"; }
+      if (!over) { over = true; setStatus(`${msg.name || "Friend"} poyi, kalikkaan aarum illa`, "bad"); $("leave").textContent = "Back to lobby"; }
       $("winAgain").classList.add("hidden");
-      $("winSub").textContent = "Friend game vittu poyi.";
+      $("winSub").textContent = "Baaki ellaarum poyi.";
       break;
   }
 }
@@ -655,7 +715,7 @@ $("winAgain").onclick = () => {
   } else if (ws) {
     ws.send(JSON.stringify({ type: "rematch" }));
     $("winAgain").disabled = true;
-    $("winAgain").textContent = "Friend-ne kaathirikkunnu…";
+    $("winAgain").textContent = "Baakiyullavare kaathirikkunnu…";
   }
 };
 $("again").onclick = () => { if (solo) { theme = solo.theme; size = solo.size; } startSolo(); };
@@ -667,13 +727,12 @@ function render() {
   board.classList.toggle("locked", !myTurn || over);
   paintBoard(s.board, matched);
 
-  s.players.forEach((name, idx) => {
-    const box = $("p" + idx);
-    box.querySelector(".name").textContent = name + (name === s.you ? " (you)" : "");
-    box.querySelector(".state").textContent = name === s.turn ? "Turn" : "Waiting";
-    box.querySelector(".score").textContent = s.scores[name] ?? 0;
-    box.classList.toggle("turn", name === s.turn);
-  });
+  $("players").innerHTML = s.players.map(name => `
+    <div class="player ${name === s.turn ? "turn" : ""}">
+      <div class="name">${esc(name)}${name === s.you ? " (you)" : ""}</div>
+      <div class="state">${name === s.turn ? "Turn" : "Waiting"}</div>
+      <div class="score">${s.scores[name] ?? 0}</div>
+    </div>`).join("");
 
   if (!over) {
     if (myTurn) setStatus("Ningalude turn — oru card choose cheyyuka", "me");
