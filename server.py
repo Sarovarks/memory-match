@@ -30,6 +30,7 @@ SIZES = (16, 36)    # 4x4 easy, 6x6 hard
 ROOMS = {}
 # no look-alike characters (0/O, 1/I/L) so codes are easy to read out and type
 CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+MAX_PLAYERS = 6
 
 
 class Room:
@@ -37,7 +38,9 @@ class Room:
         self.code = code
         self.theme = theme
         self.size = size
-        self.players = []          # [{"ws": ws, "name": str}]
+        self.players = []          # [{"ws": ws, "name": str}] in turn order
+        self.host = None           # name of the player who can press Start
+        self.playing = False       # True once the host starts (joins closed)
         self.cards = []            # full board - server only
         self.matched = set()
         self.revealed = []         # cards open in the current turn
@@ -45,28 +48,37 @@ class Room:
         self.turn = 0
         self.busy = False
         self.over = False
-        self.left = False          # someone disconnected
         self.rematch = set()       # names that pressed Play again
-        self.starter = 0           # who opened this game
+        self.starter = 0           # who opens the next game
 
-    def started(self):
-        return len(self.players) == 2
+    def names(self):
+        return [p["name"] for p in self.players]
+
+    def unique_name(self, name):
+        base, n = name, 2
+        while name in self.names():
+            name = f"{base} {n}"
+            n += 1
+        return name
+
+    def index_of(self, ws):
+        return next((i for i, p in enumerate(self.players) if p["ws"] is ws), None)
 
     def start(self):
         picks = random.sample(THEMES[self.theme], self.size // 2)
         self.cards = picks * 2
         random.shuffle(self.cards)
-        for p in self.players:
-            self.scores[p["name"]] = 0
-
-    def restart(self):
         self.matched = set()
         self.revealed = []
         self.busy = False
         self.over = False
         self.rematch = set()
-        self.starter = 1 - self.starter      # take turns opening
-        self.turn = self.starter
+        self.scores = {p["name"]: 0 for p in self.players}
+        self.turn = self.starter % len(self.players)
+        self.playing = True
+
+    def restart(self):
+        self.starter += 1          # a different player opens each game
         self.start()
 
 
@@ -77,6 +89,19 @@ def new_code():
             return code
 
 
+def lobby_for(room, player_name):
+    return {
+        "type": "lobby",
+        "you": player_name,
+        "code": room.code,
+        "players": room.names(),
+        "host": room.host,
+        "theme": room.theme,
+        "size": room.size,
+        "max": MAX_PLAYERS,
+    }
+
+
 def state_for(room, player_name):
     board = []
     for i, sym in enumerate(room.cards):
@@ -85,10 +110,11 @@ def state_for(room, player_name):
     return {
         "type": "state",
         "you": player_name,
+        "host": room.host,
         "theme": room.theme,
         "size": room.size,
         "board": board,
-        "players": [p["name"] for p in room.players],
+        "players": room.names(),
         "scores": room.scores,
         "turn": room.players[room.turn]["name"],
         "matched": sorted(room.matched),
@@ -103,17 +129,22 @@ async def send(ws, data):
 
 
 async def broadcast(room, data):
-    for p in room.players:
+    for p in list(room.players):
         await send(p["ws"], data)
 
 
+async def broadcast_lobby(room):
+    for p in list(room.players):
+        await send(p["ws"], lobby_for(room, p["name"]))
+
+
 async def broadcast_state(room):
-    for p in room.players:
+    for p in list(room.players):
         await send(p["ws"], state_for(room, p["name"]))
 
 
 async def flip(room, ws, index):
-    if not room.started() or room.busy or room.over:
+    if not room.playing or room.busy or room.over:
         return await send(ws, {"type": "error", "message": "Oru nimisham kaathirikku"})
 
     if room.players[room.turn]["ws"] is not ws:
@@ -140,32 +171,57 @@ async def flip(room, ws, index):
 
         if len(room.matched) == len(room.cards):
             room.over = True
-            ROOMS.pop(room.code, None)
             top = max(room.scores.values())
             winners = [n for n, s in room.scores.items() if s == top]
-            await broadcast(room, {
-                "type": "game_over",
-                "scores": room.scores,
-                "winner": winners[0] if len(winners) == 1 else None,
-            })
+            await broadcast(room, {"type": "game_over", "scores": room.scores, "winners": winners})
     else:
         room.busy = True
-        await asyncio.sleep(1.2)             # let both players see the mismatch
+        await asyncio.sleep(1.2)             # let everyone see the mismatch
+        if room.over or not room.players:
+            return
         room.revealed = []
-        room.turn = 1 - room.turn
+        room.turn = (room.turn + 1) % len(room.players)
         room.busy = False
         await broadcast_state(room)
 
 
 async def leave(room, ws):
-    ROOMS.pop(room.code, None)
-    if room.left:
+    idx = room.index_of(ws)
+    if idx is None:
         return
-    room.left = True
-    room.over = True
-    for p in room.players:
-        if p["ws"] is not ws:
-            await send(p["ws"], {"type": "opponent_left"})
+    name = room.players.pop(idx)["name"]
+    room.rematch.discard(name)
+    room.scores.pop(name, None)
+
+    if not room.players:
+        ROOMS.pop(room.code, None)
+        return
+    if room.host == name:
+        room.host = room.players[0]["name"]
+
+    if not room.playing:                     # still in the waiting room
+        await broadcast_lobby(room)
+        return
+
+    if len(room.players) < 2:                # nobody left to play with
+        room.over = True
+        ROOMS.pop(room.code, None)
+        await broadcast(room, {"type": "opponent_left", "name": name})
+        return
+
+    await broadcast(room, {"type": "player_left", "name": name})
+    if room.over:
+        if room.rematch >= set(room.names()):
+            room.restart()
+            await broadcast_state(room)
+        return
+    if idx < room.turn:
+        room.turn -= 1
+    elif idx == room.turn:                   # it was their turn: next player goes
+        room.revealed = []
+        room.busy = False
+    room.turn %= len(room.players)
+    await broadcast_state(room)
 
 
 async def handler(ws):
@@ -181,8 +237,10 @@ async def handler(ws):
                 size = msg.get("size") if msg.get("size") in SIZES else 16
                 room = Room(new_code(), theme, size)
                 room.players.append({"ws": ws, "name": name})
+                room.host = name
                 ROOMS[room.code] = room
                 await send(ws, {"type": "room_created", "code": room.code})
+                await broadcast_lobby(room)
 
             elif kind == "join_room" and room is None:
                 target = ROOMS.get(str(msg.get("code", "")).strip().upper())
@@ -192,28 +250,43 @@ async def handler(ws):
                                     "Host Cancel cheythaalo server restart aayaalo room pokum, "
                                     "appol host pudhiya room create cheyyanam."})
                     continue
-                if target.started():
+                if target.playing:
                     await send(ws, {"type": "error", "message":
-                                    "Ee room-il already randu per kalikkunnu."})
+                                    "Ee room-il game already thudangi. Host-inodu pudhiya room undaakkaan parayuka."})
                     continue
-                if name == target.players[0]["name"]:
-                    name += " 2"
+                if len(target.players) >= MAX_PLAYERS:
+                    await send(ws, {"type": "error", "message":
+                                    f"Room full aanu ({MAX_PLAYERS}/{MAX_PLAYERS})."})
+                    continue
                 room = target
-                room.players.append({"ws": ws, "name": name})
-                room.start()
-                await broadcast_state(room)
+                room.players.append({"ws": ws, "name": room.unique_name(name)})
+                await broadcast_lobby(room)
+
+            elif kind == "start" and room is not None and not room.playing:
+                idx = room.index_of(ws)
+                if idx is None or room.players[idx]["name"] != room.host:
+                    await send(ws, {"type": "error", "message": "Host-inu mathrame start cheyyaan pattu"})
+                elif len(room.players) < 2:
+                    await send(ws, {"type": "error", "message": "Kuranjathu randu per venam"})
+                else:
+                    room.start()
+                    await broadcast_state(room)
 
             elif kind == "flip" and room is not None:
                 await flip(room, ws, msg.get("index"))
 
-            elif kind == "rematch" and room is not None and room.over and not room.left:
-                me = next(p["name"] for p in room.players if p["ws"] is ws)
-                room.rematch.add(me)
-                if len(room.rematch) == len(room.players) == 2:
+            elif kind == "rematch" and room is not None and room.playing and room.over:
+                idx = room.index_of(ws)
+                if idx is None or len(room.players) < 2:
+                    continue
+                room.rematch.add(room.players[idx]["name"])
+                if room.rematch >= set(room.names()):
                     room.restart()
                     await broadcast_state(room)
                 else:
-                    await broadcast(room, {"type": "rematch_wait", "from": me})
+                    await broadcast(room, {"type": "rematch_wait",
+                                           "ready": sorted(room.rematch),
+                                           "total": len(room.players)})
 
     except (websockets.ConnectionClosed, json.JSONDecodeError):
         pass
